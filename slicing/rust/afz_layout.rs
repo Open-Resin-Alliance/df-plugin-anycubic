@@ -472,6 +472,79 @@ fn build_layers_controller_json(timing: &AfzTimingModel, layers: &[StoredLayer])
     )
 }
 
+pub(super) fn compute_print_time_sec(
+    timing: &AfzTimingModel,
+    layer_indices: impl Iterator<Item = u32>,
+) -> f32 {
+    let transition_start = timing.bottom_layer_count;
+    let transition_end = transition_start + timing.transition_layer_count;
+
+    let mut print_time_sec: f32 = 0.0;
+    for layer_idx in layer_indices {
+        let is_bottom = layer_idx < transition_start;
+
+        let exposure = if layer_idx < transition_start {
+            timing.bottom_exposure_sec
+        } else if layer_idx < transition_end && timing.transition_layer_count > 0 {
+            let progress =
+                (layer_idx - transition_start) as f32 / timing.transition_layer_count as f32;
+            timing.bottom_exposure_sec
+                + (timing.normal_exposure_sec - timing.bottom_exposure_sec) * progress
+        } else {
+            timing.normal_exposure_sec
+        };
+        print_time_sec += exposure;
+
+        print_time_sec += timing.wait_time_before_cure_sec;
+
+        let (lift_h1, lift_s1, lift_h2, lift_s2) = if is_bottom {
+            (
+                timing.bottom_lift_height_mm,
+                timing.bottom_lift_speed_mm_s,
+                timing.bottom_lift_height2_mm,
+                timing.bottom_lift_speed2_mm_s,
+            )
+        } else {
+            (
+                timing.lift_height_mm,
+                timing.lift_speed_mm_s,
+                timing.lift_height2_mm,
+                timing.lift_speed2_mm_s,
+            )
+        };
+
+        if lift_s1 > 0.0 {
+            print_time_sec += lift_h1 / lift_s1;
+        }
+        if lift_s2 > 0.0 {
+            print_time_sec += lift_h2 / lift_s2;
+        }
+
+        let total_lift = lift_h1 + lift_h2;
+        let (ret_s1, ret_s2) = if is_bottom {
+            (
+                timing.bottom_retract_speed_mm_s,
+                timing.bottom_retract_speed2_mm_s,
+            )
+        } else {
+            (timing.retract_speed_mm_s, timing.retract_speed2_mm_s)
+        };
+
+        if ret_s1 > 0.0 && ret_s2 > 0.0 {
+            let ret_h1 = lift_h1;
+            let ret_h2 = total_lift - ret_h1;
+            print_time_sec += ret_h1 / ret_s1;
+            if ret_h2 > 0.0 {
+                print_time_sec += ret_h2 / ret_s2;
+            }
+        } else if ret_s1 > 0.0 {
+            print_time_sec += total_lift / ret_s1;
+        }
+    }
+
+    print_time_sec
+}
+
 fn build_print_info_json(
     job: &SliceJobV3,
     timing: &AfzTimingModel,
@@ -505,78 +578,7 @@ fn build_print_info_json(
     };
 
     // Print time estimate (seconds)
-    let transition_start = timing.bottom_layer_count;
-    let transition_end = transition_start + timing.transition_layer_count;
-
-    let mut print_time_sec: f32 = 0.0;
-    for layer in layers {
-        let layer_idx = layer.index as u32;
-        let is_bottom = layer_idx < transition_start;
-
-        // Exposure
-        let exposure = if layer_idx < transition_start {
-            timing.bottom_exposure_sec
-        } else if layer_idx < transition_end && timing.transition_layer_count > 0 {
-            let progress =
-                (layer_idx - transition_start) as f32 / timing.transition_layer_count as f32;
-            timing.bottom_exposure_sec
-                + (timing.normal_exposure_sec - timing.bottom_exposure_sec) * progress
-        } else {
-            timing.normal_exposure_sec
-        };
-        print_time_sec += exposure;
-
-        // Wait time before cure
-        print_time_sec += timing.wait_time_before_cure_sec;
-
-        // Lift motion: stage 1 + stage 2 (time = distance / speed)
-        let (lift_h1, lift_s1, lift_h2, lift_s2) = if is_bottom {
-            (
-                timing.bottom_lift_height_mm,
-                timing.bottom_lift_speed_mm_s,
-                timing.bottom_lift_height2_mm,
-                timing.bottom_lift_speed2_mm_s,
-            )
-        } else {
-            (
-                timing.lift_height_mm,
-                timing.lift_speed_mm_s,
-                timing.lift_height2_mm,
-                timing.lift_speed2_mm_s,
-            )
-        };
-
-        if lift_s1 > 0.0 {
-            print_time_sec += lift_h1 / lift_s1;
-        }
-        if lift_s2 > 0.0 {
-            print_time_sec += lift_h2 / lift_s2;
-        }
-
-        // Retract motion: total retract distance = total lift distance
-        let total_lift = lift_h1 + lift_h2;
-        let (ret_s1, ret_s2) = if is_bottom {
-            (
-                timing.bottom_retract_speed_mm_s,
-                timing.bottom_retract_speed2_mm_s,
-            )
-        } else {
-            (timing.retract_speed_mm_s, timing.retract_speed2_mm_s)
-        };
-
-        // Retract uses total lift distance, split proportionally if two stages
-        if ret_s1 > 0.0 && ret_s2 > 0.0 {
-            // Approximate: split retract distance same as lift distance ratio
-            let ret_h1 = lift_h1;
-            let ret_h2 = total_lift - ret_h1;
-            print_time_sec += ret_h1 / ret_s1;
-            if ret_h2 > 0.0 {
-                print_time_sec += ret_h2 / ret_s2;
-            }
-        } else if ret_s1 > 0.0 {
-            print_time_sec += total_lift / ret_s1;
-        }
-    }
+    let print_time_sec = compute_print_time_sec(timing, layers.iter().map(|layer| layer.index as u32));
 
     format!(
         r#"{{

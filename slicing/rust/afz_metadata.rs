@@ -266,7 +266,14 @@ fn sanitize_non_negative(v: f32) -> f32 {
 /// Looks under `metadata_json.material.*` for timing values (same as CTB),
 /// and under `metadata_json.anycubic.*` for AFZ-specific overrides.
 pub(super) fn parse_afz_timing_model(job: &SliceJobV3) -> AfzTimingModel {
-    let meta = parse_json(&job.metadata_json);
+    parse_afz_timing_model_from_metadata(&job.metadata_json, job.layer_height_mm)
+}
+
+pub(super) fn parse_afz_timing_model_from_metadata(
+    metadata_json: &str,
+    layer_height_mm: f32,
+) -> AfzTimingModel {
+    let meta = parse_json(metadata_json);
     let material = meta.as_ref().and_then(|m| m.get("material"));
     let anycubic = meta.as_ref().and_then(|m| m.get("anycubic"));
     let printer = meta.as_ref().and_then(|m| m.get("printer"));
@@ -329,7 +336,7 @@ pub(super) fn parse_afz_timing_model(job: &SliceJobV3) -> AfzTimingModel {
         normal_exposure_sec: normal_exposure,
         bottom_exposure_sec: bottom_exposure,
         bottom_layer_count,
-        layer_height_mm: sanitize_non_negative(job.layer_height_mm),
+        layer_height_mm: sanitize_non_negative(layer_height_mm),
         wait_time_before_cure_sec: wait_time,
         bottom_lift_height_mm: bottom_lift_height,
         bottom_lift_speed_mm_s: bottom_lift_speed,

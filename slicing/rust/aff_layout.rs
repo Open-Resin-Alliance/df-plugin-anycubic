@@ -880,7 +880,7 @@ fn aff_layer_entries<'a>(
 
 // ── Cost / time helpers ─────────────────────────────────────────────
 
-fn compute_print_time_sec(timing: &AffTimingModel, layer_count: u32) -> f32 {
+pub(super) fn compute_print_time_sec(timing: &AffTimingModel, layer_count: u32) -> f32 {
     let bottom = timing.bottom_layer_count.min(layer_count);
     let normal = layer_count.saturating_sub(bottom);
 

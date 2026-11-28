@@ -338,7 +338,14 @@ fn sanitize_non_negative(v: f32) -> f32 {
 }
 
 pub(super) fn parse_aff_timing_model(job: &SliceJobV3) -> AffTimingModel {
-    let meta = parse_json(&job.metadata_json);
+    parse_aff_timing_model_from_metadata(&job.metadata_json, job.layer_height_mm)
+}
+
+pub(super) fn parse_aff_timing_model_from_metadata(
+    metadata_json: &str,
+    layer_height_mm: f32,
+) -> AffTimingModel {
+    let meta = parse_json(metadata_json);
     let material = meta.as_ref().and_then(|m| m.get("material"));
     let anycubic = meta.as_ref().and_then(|m| m.get("anycubic"));
     let printer = meta.as_ref().and_then(|m| m.get("printer"));
@@ -397,7 +404,7 @@ pub(super) fn parse_aff_timing_model(job: &SliceJobV3) -> AffTimingModel {
         normal_exposure_sec: normal_exposure,
         bottom_exposure_sec: bottom_exposure,
         bottom_layer_count,
-        layer_height_mm: sanitize_non_negative(job.layer_height_mm),
+        layer_height_mm: sanitize_non_negative(layer_height_mm),
         wait_time_before_cure_sec: wait_time,
         lift_height_mm: lift_height,
         lift_speed_mm_s: lift_speed,

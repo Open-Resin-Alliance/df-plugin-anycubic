@@ -20,7 +20,7 @@ use crate::engine::SlicerV3Error;
 use crate::types::{LayerAreaStatsV3, RenderedLayersV3, SliceJobV3};
 
 use afz_layout::{build_afz_container, write_afz_container};
-use afz_metadata::{machine_profile_for_suffix, parse_afz_build_model, parse_afz_timing_model};
+use afz_metadata::{machine_profile_for_suffix, parse_afz_build_model, parse_afz_timing_model, parse_afz_timing_model_from_metadata};
 
 use crossbeam_channel::bounded;
 use layer_spool::LayerSpool;
@@ -96,6 +96,16 @@ impl FormatEncoder for AffPluginEncoder {
 
     fn estimate_encode_progress_units(&self, rendered_layers: &RenderedLayersV3) -> u32 {
         rendered_layers.raw_mask_layers.as_ref().map(|l| l.len() as u32).unwrap_or(0).saturating_mul(2)
+    }
+
+    fn estimate_print_time_sec(
+        &self,
+        metadata_json: &str,
+        layer_height_mm: f32,
+        total_layers: u32,
+    ) -> Option<u32> {
+        let timing = parse_aff_timing_model_from_metadata(metadata_json, layer_height_mm);
+        Some(aff_layout::compute_print_time_sec(&timing, total_layers).round().max(0.0) as u32)
     }
 
     fn encode_container_from_rendered_layers_with_progress(
@@ -499,6 +509,16 @@ impl FormatEncoder for AzfPluginEncoder {
         rendered_layers.raw_mask_layers.as_ref().map(|l| l.len() as u32).unwrap_or(0).saturating_mul(2)
     }
 
+    fn estimate_print_time_sec(
+        &self,
+        metadata_json: &str,
+        layer_height_mm: f32,
+        total_layers: u32,
+    ) -> Option<u32> {
+        let timing = parse_afz_timing_model_from_metadata(metadata_json, layer_height_mm);
+        Some(afz_layout::compute_print_time_sec(&timing, 0..total_layers).round().max(0.0) as u32)
+    }
+
     fn encode_container_from_rendered_layers_with_progress(
         &self, job: &SliceJobV3, rendered_layers: &RenderedLayersV3,
         layer_area_stats: &[LayerAreaStatsV3], on_progress: Option<&dyn Fn(u32, u32)>,
@@ -585,6 +605,7 @@ use aff_metadata::{
     machine_profile_for_suffix as aff_machine_profile_for_suffix,
     parse_aff_build_model,
     parse_aff_timing_model,
+    parse_aff_timing_model_from_metadata,
 };
 
 struct AffRleStreamEncoder {
