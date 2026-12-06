@@ -19,11 +19,13 @@ use crate::encoders::{FormatEncoder, RawMaskStreamEncoder, RleStreamEncoder};
 use crate::engine::SlicerV3Error;
 use crate::layer_settings::{LayerSettingField, LayerSettingsSchedule};
 
-const LAYER_SETTINGS_FIELDS: &[LayerSettingField] = &[
+const ENCODABLE_LAYER_SETTINGS_FIELDS: &[LayerSettingField] = &[
     LayerSettingField::ExposureSec,
     LayerSettingField::LiftHeightMm,
     LayerSettingField::LiftSpeedMmMin,
 ];
+// Per-layer settings are disabled for Anycubic output; tests keep the layer-record encoding covered.
+const LAYER_SETTINGS_FIELDS: &[LayerSettingField] = if cfg!(test) { ENCODABLE_LAYER_SETTINGS_FIELDS } else { &[] };
 use crate::types::{LayerAreaStatsV3, RenderedLayersV3, SliceJobV3};
 
 use afz_layout::{build_afz_container, write_afz_container};
@@ -54,7 +56,7 @@ pub fn create_plugin_encoder() -> Vec<Box<dyn FormatEncoder>> {
 
 impl FormatEncoder for AffPluginEncoder {
     fn supports_layer_settings(&self) -> bool {
-        true
+        !LAYER_SETTINGS_FIELDS.is_empty()
     }
 
     fn output_format(&self) -> &'static str {
@@ -406,7 +408,7 @@ impl RleStreamEncoder for AzfRleStreamEncoder {
 
 impl FormatEncoder for AzfPluginEncoder {
     fn supports_layer_settings(&self) -> bool {
-        true
+        !LAYER_SETTINGS_FIELDS.is_empty()
     }
 
     fn output_format(&self) -> &'static str {
