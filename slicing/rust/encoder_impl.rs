@@ -781,7 +781,6 @@ mod tests {
             minimum_aa_alpha_percent: 35.0,
             mirror_x: false,
             mirror_y: false,
-            triangles_xyz: vec![],
             metadata_json: "{}".to_string(),
             x_packing_mode: "none".to_string(),
             ..Default::default()
