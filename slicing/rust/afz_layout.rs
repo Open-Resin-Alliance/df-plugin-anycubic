@@ -819,7 +819,6 @@ mod tests {
             layer_height_mm: 0.05,
             total_layers: 2,
             anti_aliasing_level: "Off".to_string(),
-            triangles_xyz: vec![],
             metadata_json: "{}".to_string(),
             x_packing_mode: "none".to_string(),
             ..Default::default()
