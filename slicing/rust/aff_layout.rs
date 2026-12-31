@@ -310,8 +310,11 @@ pub(super) fn write_preview2_body<W: Write>(
 // Quirk: UVTools serializes all 14 Extra fields (56-byte body) but hard-codes
 // the TableLength FIELD to 24 ("Don't know why..."). The firmware reads a
 // fixed-size 56-byte struct, so we must emit all 14 fields; only the declared
-// length value is the (intentionally wrong) 24. Field ORDER matches UVTools
-// exactly, including the deliberately-interleaved RetractSpeed2/Height2 pairs.
+// length value is the (intentionally wrong) 24.
+//
+// Each stage is a (height, lift speed, retract speed) triple; stage 1 is the
+// travel next to the film. UVTools numbers retracts in travel order instead, so
+// its RetractSpeed2 is stage 1 here and its RetractSpeed1 is stage 2.
 
 /// Value written into the Extra TableLength field (UVTools' hardcoded 24).
 pub(super) const EXTRA_DECLARED_LENGTH: u32 = 24;
@@ -324,18 +327,18 @@ pub(super) fn write_extra_body<W: Write + Seek>(out: &mut W, timing: &AffTimingM
     write_u32_le(out, 2)?;                                  // [0] BottomLiftCount
     write_f32_le(out, timing.bottom_lift_height_mm)?;       // [1] BottomLiftHeight1
     write_f32_le(out, timing.bottom_lift_speed_mm_s)?;      // [2] BottomLiftSpeed1
-    write_f32_le(out, timing.bottom_retract_speed2_mm_s)?;  // [3] BottomRetractSpeed2
+    write_f32_le(out, timing.bottom_retract_speed_mm_s)?;   // [3] BottomRetractSpeed2
     write_f32_le(out, timing.bottom_lift_height2_mm)?;      // [4] BottomLiftHeight2
     write_f32_le(out, timing.bottom_lift_speed2_mm_s)?;     // [5] BottomLiftSpeed2
-    write_f32_le(out, timing.bottom_retract_speed_mm_s)?;   // [6] BottomRetractSpeed1
+    write_f32_le(out, timing.bottom_retract_speed2_mm_s)?;  // [6] BottomRetractSpeed1
     // Normal group
     write_u32_le(out, 2)?;                                  // [7] NormalLiftCount
     write_f32_le(out, timing.lift_height_mm)?;              // [8] LiftHeight1
     write_f32_le(out, timing.lift_speed_mm_s)?;             // [9] LiftSpeed1
-    write_f32_le(out, timing.retract_speed2_mm_s)?;         // [10] RetractSpeed2
+    write_f32_le(out, timing.retract_speed_mm_s)?;          // [10] RetractSpeed2
     write_f32_le(out, timing.lift_height2_mm)?;             // [11] LiftHeight2
     write_f32_le(out, timing.lift_speed2_mm_s)?;            // [12] LiftSpeed2
-    write_f32_le(out, timing.retract_speed_mm_s)?;          // [13] RetractSpeed1
+    write_f32_le(out, timing.retract_speed2_mm_s)?;         // [13] RetractSpeed1
 
     let written = out.stream_position()? - start;
     debug_assert_eq!(written, EXTRA_BODY_BYTES as u64,
@@ -479,6 +482,39 @@ mod table_writer_tests {
         let mut c = Cursor::new(Vec::new());
         write_extra_body(&mut c, &dummy_t()).unwrap();
         assert_eq!(c.into_inner().len(), EXTRA_BODY_BYTES as usize);
+    }
+
+    #[test]
+    fn extra_body_groups_height_lift_and_retract_by_stage() {
+        let timing = AffTimingModel {
+            bottom_lift_height_mm: 1.0,
+            bottom_lift_speed_mm_s: 2.0,
+            bottom_retract_speed_mm_s: 3.0,
+            bottom_lift_height2_mm: 4.0,
+            bottom_lift_speed2_mm_s: 5.0,
+            bottom_retract_speed2_mm_s: 6.0,
+            lift_height_mm: 7.0,
+            lift_speed_mm_s: 8.0,
+            retract_speed_mm_s: 9.0,
+            lift_height2_mm: 10.0,
+            lift_speed2_mm_s: 11.0,
+            retract_speed2_mm_s: 12.0,
+            ..dummy_t()
+        };
+        let mut c = Cursor::new(Vec::new());
+        write_extra_body(&mut c, &timing).unwrap();
+        let body = c.into_inner();
+        let stage = |slot: usize| -> Vec<f32> {
+            body[slot * 4..(slot + 3) * 4]
+                .chunks_exact(4)
+                .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                .collect()
+        };
+
+        assert_eq!(stage(1), [1.0, 2.0, 3.0], "bottom stage 1");
+        assert_eq!(stage(4), [4.0, 5.0, 6.0], "bottom stage 2");
+        assert_eq!(stage(8), [7.0, 8.0, 9.0], "normal stage 1");
+        assert_eq!(stage(11), [10.0, 11.0, 12.0], "normal stage 2");
     }
 
     #[test]
